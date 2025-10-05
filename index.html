@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Invoice Maker - VYBIX</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- html2pdf for client-side PDF generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.9.3/html2pdf.bundle.min.js"></script>
+
+  <style>
+    /* small extra styling for the invoice preview boxes to ensure PDF-friendly look */
+    .invoice-box {
+      width: 800px;
+      max-width: 100%;
+      padding: 24px;
+      border-radius: 8px;
+      background: white;
+      color: #0f172a; /* slate-900 */
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      box-shadow: 0 6px 30px rgba(2,6,23,0.08);
+    }
+
+    /* three template variants */
+    .tpl-minimal .invoice-header { border-bottom: 1px dashed rgba(2,6,23,0.06); }
+    .tpl-modern .invoice-box { background: linear-gradient(180deg,#fff 0%, #fbfbff 100%); }
+    .tpl-classic .invoice-box { border: 1px solid rgba(2,6,23,0.06); }
+
+    /* table styling */
+    .items-table th, .items-table td {
+      padding: 8px 6px;
+      text-align: left;
+      border-bottom: 1px solid rgba(15,23,42,0.06);
+    }
+
+    /* make sure pdf uses system fonts nicely */
+    @media print {
+      body { -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+
+  <div id="app" class="min-h-screen flex items-center justify-center p-6">
+    <!-- LOGIN PAGE -->
+    <div id="loginScreen" class="w-full max-w-md">
+      <div class="bg-white p-8 rounded-xl shadow">
+        <h1 class="text-2xl font-semibold mb-4 text-slate-800">Invoice Maker — Login</h1>
+        <p class="text-sm text-slate-500 mb-6">Use your credentials to sign in.</p>
+
+        <label class="block text-sm text-slate-600">Email</label>
+        <input id="loginEmail" class="w-full border rounded px-3 py-2 mt-1 mb-4" type="email" value="vaheeb@vybix.in" />
+
+        <label class="block text-sm text-slate-600">Password</label>
+        <input id="loginPassword" class="w-full border rounded px-3 py-2 mt-1 mb-6" type="password" value="1234" />
+
+        <div class="flex items-center justify-between">
+          <button id="loginBtn" class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded">Login</button>
+          <button id="demoBtn" class="text-violet-600 px-3 py-2">Try Demo</button>
+        </div>
+
+        <p id="loginMsg" class="mt-4 text-sm text-red-600 hidden"></p>
+      </div>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="mainApp" class="hidden w-full max-w-6xl">
+      <div class="flex gap-6">
+        <!-- Left: Controls -->
+        <div class="w-2/5">
+          <div class="bg-white p-6 rounded-xl shadow sticky top-6">
+            <div class="flex items-center gap-3">
+              <img id="logoPreviewSmall" src="images/Water Mark.png" alt="logo" class="w-16 h-16 object-contain rounded-md" />
+              <div>
+                <h2 class="font-semibold text-lg">VYBIX Creations</h2>
+                <p class="text-sm text-slate-500">Logged in as <span id="userEmailText">vaheeb@vybix.in</span></p>
+              </div>
+            </div>
+
+            <hr class="my-4">
+
+            <h3 class="font-medium mb-2">Invoice Settings</h3>
+
+            <label class="text-sm text-slate-600">From (Company)</label>
+            <input id="fromCompany" class="w-full border rounded px-3 py-2 mt-1 mb-3" value="VYBIX Creations" />
+
+            <label class="text-sm text-slate-600">From Address</label>
+            <textarea id="fromAddress" class="w-full border rounded px-3 py-2 mt-1 mb-3" rows="2">123 Creative St, Hyderabad</textarea>
+
+            <label class="text-sm text-slate-600">To (Client)</label>
+            <input id="toClient" class="w-full border rounded px-3 py-2 mt-1 mb-3" value="Client Name" />
+
+            <div class="flex gap-3">
+              <div class="w-1/2">
+                <label class="text-sm text-slate-600">Invoice #</label>
+                <input id="invoiceNo" class="w-full border rounded px-3 py-2 mt-1 mb-3" value="INV-001" />
+              </div>
+              <div class="w-1/2">
+                <label class="text-sm text-slate-600">Date</label>
+                <input id="invoiceDate" type="date" class="w-full border rounded px-3 py-2 mt-1 mb-3" />
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="text-sm text-slate-600">Logo (optional)</label>
+              <input id="logoInput" type="file" accept="image/*" class="w-full mt-1" />
+              <p class="text-xs text-slate-400 mt-1">Default logo will be used if you don't upload.</p>
+            </div>
+
+            <hr class="my-3">
+
+            <!-- Items -->
+            <div id="itemsSection">
+              <h3 class="font-medium mb-2">Items</h3>
+              <div id="itemsList" class="space-y-2"></div>
+              <div class="flex gap-2 mt-3">
+                <button id="addItemBtn" class="flex-1 border rounded px-3 py-2 text-sm">+ Add item</button>
+                <button id="clearItemsBtn" class="flex-1 border rounded px-3 py-2 text-sm">Clear</button>
+              </div>
+            </div>
+
+            <hr class="my-3">
+
+            <div>
+              <label class="text-sm text-slate-600">Tax (%)</label>
+              <input id="taxPercent" type="number" class="w-full border rounded px-3 py-2 mt-1 mb-3" value="0" min="0" />
+              <label class="text-sm text-slate-600">Discount (flat)</label>
+              <input id="discount" type="number" class="w-full border rounded px-3 py-2 mt-1 mb-3" value="0" min="0" />
+            </div>
+
+            <div class="flex gap-2">
+              <button id="previewBtn" class="bg-sky-600 text-white px-4 py-2 rounded flex-1">Preview</button>
+              <button id="downloadBtn" class="bg-emerald-600 text-white px-4 py-2 rounded flex-1">Download PDF</button>
+            </div>
+
+            <button id="logoutBtn" class="mt-3 text-sm text-red-600">Logout</button>
+          </div>
+
+          <!-- Template selection -->
+          <div class="mt-4 bg-white p-4 rounded-xl shadow">
+            <h4 class="font-medium mb-2">Choose Template</h4>
+            <div class="flex gap-2">
+              <button class="tplBtn p-3 border rounded flex-1 text-sm" data-tpl="minimal">Minimal</button>
+              <button class="tplBtn p-3 border rounded flex-1 text-sm" data-tpl="modern">Modern</button>
+              <button class="tplBtn p-3 border rounded flex-1 text-sm" data-tpl="classic">Classic</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Preview area -->
+        <div class="w-3/5">
+          <div class="sticky top-6">
+            <div class="mb-4 flex justify-between items-start">
+              <h2 class="text-xl font-semibold">Invoice Preview</h2>
+              <div class="text-sm text-slate-500">Template: <span id="currentTpl">Minimal</span></div>
+            </div>
+
+            <div id="previewArea" class="invoice-container tpl-minimal">
+              <!-- invoice content will be injected here -->
+              <div id="invoicePreview" class="invoice-box">
+                <!-- default content set by JS -->
+              </div>
+            </div>
+
+            <div class="mt-4 bg-white p-4 rounded-xl shadow">
+              <label class="text-sm text-slate-600">Notes</label>
+              <textarea id="notes" class="w-full border rounded px-3 py-2 mt-1" rows="3">Thanks for your business.</textarea>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // Basic session & login
+  const VALID_EMAIL = 'vaheeb@vybix.in';
+  const VALID_PASSWORD = '1234';
+
+  const loginScreen = document.getElementById('loginScreen');
+  const mainApp = document.getElementById('mainApp');
+  const loginBtn = document.getElementById('loginBtn');
+  const demoBtn = document.getElementById('demoBtn');
+  const loginMsg = document.getElementById('loginMsg');
+  const userEmailText = document.getElementById('userEmailText');
+
+  const logoPreviewSmall = document.getElementById('logoPreviewSmall');
+
+  function setLoggedIn(email) {
+    localStorage.setItem('invoice_user', email);
+    showMainApp();
+  }
+
+  function logout() {
+    localStorage.removeItem('invoice_user');
+    showLogin();
+  }
+
+  function showMainApp() {
+    loginScreen.classList.add('hidden');
+    mainApp.classList.remove('hidden');
+    const email = localStorage.getItem('invoice_user') || VALID_EMAIL;
+    userEmailText.textContent = email;
+    initializeForm();
+  }
+
+  function showLogin() {
+    loginScreen.classList.remove('hidden');
+    mainApp.classList.add('hidden');
+  }
+
+  // On load: check session
+  if (localStorage.getItem('invoice_user')) {
+    showMainApp();
+  } else {
+    showLogin();
+  }
+
+  loginBtn.addEventListener('click', () => {
+    const email = document.getElementById('loginEmail').value.trim();
+    const pwd = document.getElementById('loginPassword').value;
+    if (email === VALID_EMAIL && pwd === VALID_PASSWORD) {
+      setLoggedIn(email);
+    } else {
+      loginMsg.textContent = 'Invalid credentials. Use vaheeb@vybix.in / 1234';
+      loginMsg.classList.remove('hidden');
+    }
+  });
+
+  demoBtn.addEventListener('click', () => {
+    // quick demo login
+    setLoggedIn(VALID_EMAIL);
+  });
+
+  document.getElementById('logoutBtn').addEventListener('click', () => {
+    logout();
+  });
+
+  // Invoice builder logic
+  const itemsList = document.getElementById('itemsList');
+  const addItemBtn = document.getElementById('addItemBtn');
+  const clearItemsBtn = document.getElementById('clearItemsBtn');
+  const previewBtn = document.getElementById('previewBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const logoInput = document.getElementById('logoInput');
+  const logoPreview = document.getElementById('logoPreviewSmall');
+  const invoiceDate = document.getElementById('invoiceDate');
+  const currentTplText = document.getElementById('currentTpl');
+  const previewArea = document.getElementById('previewArea');
+  const invoicePreview = document.getElementById('invoicePreview');
+  const notesInput = document.getElementById('notes');
+
+  // Template buttons
+  document.querySelectorAll('.tplBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tpl = btn.dataset.tpl;
+      setTemplate(tpl);
+    });
+  });
+
+  function setTemplate(tpl) {
+    previewArea.classList.remove('tpl-minimal','tpl-modern','tpl-classic');
+    invoicePreview.classList.remove('tpl-minimal','tpl-modern','tpl-classic');
+    previewArea.classList.add('tpl-' + tpl);
+    currentTplText.textContent = tpl.charAt(0).toUpperCase() + tpl.slice(1);
+  }
+
+  // Default template
+  setTemplate('minimal');
+
+  // Default date to today
+  invoiceDate.value = new Date().toISOString().slice(0,10);
+
+  function createItemRow(item = {desc: 'Service', qty:1, price:0}) {
+    const id = 'item_' + Math.random().toString(36).slice(2,9);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'flex gap-2 items-center';
+    wrapper.dataset.id = id;
+
+    wrapper.innerHTML = `
+      <input data-field="desc" class="flex-1 border rounded px-2 py-1" value="${escapeHtml(item.desc)}" />
+      <input data-field="qty" type="number" min="0" class="w-20 border rounded px-2 py-1" value="${item.qty}" />
+      <input data-field="price" type="number" min="0" class="w-28 border rounded px-2 py-1" value="${item.price}" />
+      <button title="remove" class="removeItemBtn text-red-600 px-2">✕</button>
+    `;
+    itemsList.appendChild(wrapper);
+
+    wrapper.querySelector('.removeItemBtn').addEventListener('click', () => {
+      wrapper.remove();
+    });
+
+    return wrapper;
+  }
+
+  function escapeHtml(text) {
+    if (!text) return '';
+    return text.replace(/[&<>"']/g, function(m) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; });
+  }
+
+  addItemBtn.addEventListener('click', () => {
+    createItemRow();
+  });
+
+  clearItemsBtn.addEventListener('click', () => {
+    itemsList.innerHTML = '';
+  });
+
+  // Prepopulate a couple of rows
+  function initializeForm() {
+    if (itemsList.children.length === 0) {
+      createItemRow({desc:'Web design', qty:1, price:1000});
+      createItemRow({desc:'Hosting (1 year)', qty:1, price:100});
+    }
+    renderPreview();
+  }
+
+  // Logo upload handling
+  logoInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    logoPreview.src = url;
+    // Save to session for preview generation
+    sessionStorage.setItem('invoice_logo_url', url);
+    renderPreview();
+  });
+
+  // Download PDF
+  downloadBtn.addEventListener('click', () => {
+    renderPreview(); // ensure up-to-date
+    const opt = {
+      margin:       0.5,
+      filename:     (document.getElementById('invoiceNo').value || 'invoice') + '.pdf',
+      image:        { type: 'jpeg', quality: 0.98 },
+      html2canvas:  { scale: 2, useCORS: true },
+      jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' }
+    };
+    // clone preview area to ensure style isolation
+    const clone = invoicePreview.cloneNode(true);
+    // remove any interactive controls in clone (none should exist inside invoice)
+    // convert to PDF
+    html2pdf().set(opt).from(clone).save();
+  });
+
+  // Preview button
+  previewBtn.addEventListener('click', () => {
+    renderPreview();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // Render preview function
+  function renderPreview() {
+    // collect data
+    const fromCompany = document.getElementById('fromCompany').value;
+    const fromAddress = document.getElementById('fromAddress').value;
+    const toClient = document.getElementById('toClient').value;
+    const invoiceNo = document.getElementById('invoiceNo').value;
+    const date = document.getElementById('invoiceDate').value;
+    const taxPercent = parseFloat(document.getElementById('taxPercent').value || 0);
+    const discount = parseFloat(document.getElementById('discount').value || 0);
+    const notes = notesInput.value;
+
+    // items
+    const rows = Array.from(itemsList.children);
+    const items = rows.map(r => {
+      const desc = r.querySelector('[data-field="desc"]').value;
+      const qty = parseFloat(r.querySelector('[data-field="qty"]').value || 0);
+      const price = parseFloat(r.querySelector('[data-field="price"]').value || 0);
+      return { desc, qty, price, total: qty * price };
+    });
+
+    let subTotal = items.reduce((s,i) => s + i.total, 0);
+    let taxValue = (taxPercent/100) * subTotal;
+    let grandTotal = subTotal + taxValue - discount;
+
+    // choose logo (uploaded in sessionStorage or default)
+    const logoUrl = sessionStorage.getItem('invoice_logo_url') || 'images/Water Mark.png';
+    logoPreviewSmall.src = logoUrl;
+
+    // choose current template (class on previewArea)
+    const tplClass = Array.from(previewArea.classList).find(c => c.startsWith('tpl-')) || 'tpl-minimal';
+    const tplName = tplClass.replace('tpl-','');
+
+    // Build HTML for invoice
+    invoicePreview.innerHTML = `
+      <div class="invoice-inner">
+        <div class="flex justify-between items-center invoice-header pb-4 mb-4">
+          <div class="flex items-center gap-4">
+            <img src="${logoUrl}" alt="logo" style="width:120px; object-fit:contain; border-radius:6px;" />
+            <div>
+              <div class="text-xl font-bold">${escapeHtml(fromCompany)}</div>
+              <div class="text-sm text-slate-600">${escapeHtml(fromAddress).replace(/\n/g,'<br>')}</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm text-slate-500">Invoice</div>
+            <div class="text-lg font-semibold">${escapeHtml(invoiceNo)}</div>
+            <div class="text-sm text-slate-500">${date}</div>
+          </div>
+        </div>
+
+        <div class="mb-4 grid grid-cols-2 gap-4">
+          <div>
+            <div class="text-sm text-slate-500">Bill To</div>
+            <div class="font-medium">${escapeHtml(toClient)}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm text-slate-500">Due</div>
+            <div class="font-medium">${date}</div>
+          </div>
+        </div>
+
+        <div>
+          <table class="w-full items-table" style="border-collapse: collapse;">
+            <thead>
+              <tr>
+                <th style="width:55%;">Description</th>
+                <th style="width:10%;">Qty</th>
+                <th style="width:17%;">Unit Price</th>
+                <th style="width:18%;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(it => `
+                <tr>
+                  <td>${escapeHtml(it.desc)}</td>
+                  <td>${it.qty}</td>
+                  <td>${formatCurrency(it.price)}</td>
+                  <td>${formatCurrency(it.total)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-4 flex justify-end">
+          <div style="width:320px;">
+            <div class="flex justify-between py-1"><div class="text-sm text-slate-500">Subtotal</div><div>${formatCurrency(subTotal)}</div></div>
+            <div class="flex justify-between py-1"><div class="text-sm text-slate-500">Tax (${taxPercent}%)</div><div>${formatCurrency(taxValue)}</div></div>
+            <div class="flex justify-between py-1"><div class="text-sm text-slate-500">Discount</div><div>- ${formatCurrency(discount)}</div></div>
+            <hr class="my-2">
+            <div class="flex justify-between py-2 font-semibold text-lg"><div>Total</div><div>${formatCurrency(grandTotal)}</div></div>
+          </div>
+        </div>
+
+        <div class="mt-6">
+          <div class="text-sm text-slate-600">Notes</div>
+          <div class="text-sm">${escapeHtml(notes).replace(/\n/g,'<br>')}</div>
+        </div>
+      </div>
+    `;
+
+    // Add template-specific tweaks (colors, fonts)
+    if (tplName === 'modern') {
+      invoicePreview.querySelector('.invoice-header').style.borderBottom = 'none';
+      invoicePreview.querySelector('.invoice-box')?.classList.add('tpl-modern');
+    } else if (tplName === 'classic') {
+      invoicePreview.querySelector('.invoice-box')?.classList.add('tpl-classic');
+    } else {
+      // minimal default
+    }
+  }
+
+  function formatCurrency(v) {
+    const val = Number(v || 0);
+    return '₹' + val.toFixed(2);
+  }
+
+  // Helper: when inputs change, auto re-render small preview
+  ['fromCompany','fromAddress','toClient','invoiceNo','invoiceDate','taxPercent','discount','notes'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => renderPreview());
+  });
+
+  // detect changes in item fields to re-render
+  const observer = new MutationObserver(() => {
+    Array.from(itemsList.querySelectorAll('input')).forEach(inp => {
+      inp.oninput = () => renderPreview();
+    });
+  });
+  observer.observe(itemsList, {childList: true, subtree: true});
+
+  // initial render
+  initializeForm();
+
+  // small utility to ensure uploaded images are CORS-enabled where possible
+  // (If downloading local file on file:// the PDF generator should still work in most browsers)
+  // End of script
+</script>
+
+</body>
+</html>
